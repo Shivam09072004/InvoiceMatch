@@ -1,5 +1,32 @@
 import type { Dec } from "./types";
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  INR: "₹",
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  JPY: "¥",
+  AUD: "A$",
+  CAD: "C$",
+  AED: "AED ",
+  SAR: "SAR ",
+};
+
+function currencyPrefix(currency?: string | null): string {
+  if (!currency) {
+    return "";
+  }
+  const code = currency.trim().toUpperCase();
+  return CURRENCY_SYMBOLS[code] ?? `${code} `;
+}
+
+function indianNumber(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 export function formatAmount(value: Dec | undefined, currency?: string | null): string {
   if (value === null || value === undefined || value === "") {
     return "—";
@@ -8,11 +35,7 @@ export function formatAmount(value: Dec | undefined, currency?: string | null): 
   if (!Number.isFinite(number)) {
     return String(value);
   }
-  const formatted = new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(number);
-  return currency ? `${currency} ${formatted}` : formatted;
+  return `${currencyPrefix(currency)}${indianNumber(number)}`;
 }
 
 export function formatSigned(value: Dec | undefined, currency?: string | null): string {
@@ -24,12 +47,7 @@ export function formatSigned(value: Dec | undefined, currency?: string | null): 
     return String(value);
   }
   const sign = number > 0 ? "+" : number < 0 ? "−" : "";
-  const absolute = Math.abs(number);
-  const formatted = new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(absolute);
-  return `${sign}${currency ? `${currency} ` : ""}${formatted}`;
+  return `${sign}${currencyPrefix(currency)}${indianNumber(Math.abs(number))}`;
 }
 
 export function formatQty(value: Dec | undefined): string {
@@ -40,7 +58,20 @@ export function formatQty(value: Dec | undefined): string {
   if (!Number.isFinite(number)) {
     return String(value);
   }
-  return String(number);
+  return new Intl.NumberFormat("en-IN").format(number);
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return "";
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function formatTimestamp(iso: string | null | undefined): string {
@@ -78,10 +109,23 @@ export function fieldLabel(field: string): string {
   return labels[field] ?? field;
 }
 
+export function differenceLabel(field: string): string {
+  switch (field) {
+    case "unit_price":
+      return "Unit price";
+    case "quantity":
+      return "Quantity";
+    case "line_total":
+      return "Line total";
+    default:
+      return fieldLabel(field);
+  }
+}
+
 export function extractionLabel(method: string): string {
   switch (method) {
     case "llm":
-      return "LLM extraction";
+      return "AI extraction";
     case "rules":
       return "Rule-based extraction";
     case "manual":
@@ -93,7 +137,7 @@ export function extractionLabel(method: string): string {
 
 export function textSourceLabel(source: string | null): string {
   if (source === "ocr") {
-    return "OCR text";
+    return "Scanned text (OCR)";
   }
   if (source === "pdfplumber") {
     return "Digital PDF text";

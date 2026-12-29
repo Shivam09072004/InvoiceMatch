@@ -1,13 +1,14 @@
 "use client";
 
 import { extractionLabel, fieldLabel, makeId, textSourceLabel } from "./format";
+import { AlertIcon, PlusIcon, TrashIcon } from "./icons";
 import type { DocumentData, LineItem } from "./types";
 
 interface DocumentEditorProps {
   title: string;
   filename: string | null;
   doc: DocumentData;
-  accent: "indigo" | "sky";
+  dirty?: boolean;
   busy?: boolean;
   onChange: (next: DocumentData) => void;
 }
@@ -23,6 +24,7 @@ function TextInput({
   missing,
   mono,
   ariaLabel,
+  inputMode,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -30,15 +32,17 @@ function TextInput({
   missing?: boolean;
   mono?: boolean;
   ariaLabel: string;
+  inputMode?: "text" | "decimal";
 }) {
   return (
     <input
       type="text"
       aria-label={ariaLabel}
+      inputMode={inputMode}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
-      className={`w-full rounded-lg border px-2.5 py-1.5 text-sm ${
+      className={`w-full min-w-0 rounded-lg border px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 ${
         mono ? "font-mono" : ""
       } ${
         missing
@@ -61,11 +65,11 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className={`flex flex-col gap-1 ${className ?? ""}`}>
-      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+    <label className={`flex min-w-0 flex-col gap-1 ${className ?? ""}`}>
+      <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
         {label}
         {missing && (
-          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-amber-800">
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
             missing
           </span>
         )}
@@ -79,7 +83,7 @@ export default function DocumentEditor({
   title,
   filename,
   doc,
-  accent,
+  dirty = false,
   busy = false,
   onChange,
 }: DocumentEditorProps) {
@@ -117,12 +121,20 @@ export default function DocumentEditor({
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className={`border-b border-slate-200 px-5 py-4 ${accent === "indigo" ? "bg-indigo-50/60" : "bg-sky-50/60"}`}>
+    <section className="card min-w-0 overflow-hidden" aria-label={`Edit ${title.toLowerCase()}`}>
+      <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-            {filename && <p className="mt-0.5 truncate text-xs text-slate-500">{filename}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+              {dirty && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                  <AlertIcon className="h-3 w-3" />
+                  Edited · not compared yet
+                </span>
+              )}
+            </div>
+            {filename && <p className="mt-0.5 break-all text-xs text-slate-500">{filename}</p>}
           </div>
           <div className="flex flex-wrap justify-end gap-1.5">
             <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
@@ -135,11 +147,14 @@ export default function DocumentEditor({
         </div>
       </div>
 
-      <div className="px-5 pb-5">
+      <div className="px-4 pb-5 sm:px-5">
         {doc.warnings.length > 0 && (
-          <div className="mt-4 space-y-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-900">
+          <div className="mt-4 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-900">
             {doc.warnings.map((warning, index) => (
-              <p key={index}>{warning}</p>
+              <p key={index} className="flex items-start gap-1.5">
+                <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 break-words">{warning}</span>
+              </p>
             ))}
           </div>
         )}
@@ -198,6 +213,7 @@ export default function DocumentEditor({
               placeholder="0.00"
               missing={missing.has("tax")}
               mono
+              inputMode="decimal"
             />
           </Field>
           <Field label="Discount" missing={missing.has("discount")}>
@@ -208,6 +224,7 @@ export default function DocumentEditor({
               placeholder="0.00"
               missing={missing.has("discount")}
               mono
+              inputMode="decimal"
             />
           </Field>
           <Field label="Total" missing={missing.has("total")}>
@@ -218,6 +235,7 @@ export default function DocumentEditor({
               placeholder="0.00"
               missing={missing.has("total")}
               mono
+              inputMode="decimal"
             />
           </Field>
         </div>
@@ -229,13 +247,83 @@ export default function DocumentEditor({
               type="button"
               onClick={addItem}
               disabled={busy}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="btn-secondary !px-2.5 !py-1.5 !text-xs"
             >
-              + Add line
+              <PlusIcon className="h-3.5 w-3.5" />
+              Add line
             </button>
           </div>
 
-          <div className="mt-2 overflow-x-auto">
+          <div className="mt-2 space-y-3 sm:hidden">
+            {doc.items.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-xs text-slate-500">
+                No line items. Use “Add line” to add one.
+              </p>
+            )}
+            {doc.items.map((item, index) => (
+              <div key={item.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-600">Item {index + 1}</p>
+                  <button
+                    type="button"
+                    onClick={() => removeItem(item.id)}
+                    disabled={busy}
+                    aria-label={`Remove item ${index + 1} from ${title.toLowerCase()}`}
+                    title="Remove line"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <TrashIcon className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Field label="Item name" missing={item.missing_fields.includes("name")} className="col-span-2">
+                    <TextInput
+                      ariaLabel={`${title} item ${index + 1} name`}
+                      value={item.name}
+                      onChange={(value) => updateItem(item.id, { name: value })}
+                      placeholder="Item name"
+                      missing={item.missing_fields.includes("name")}
+                    />
+                  </Field>
+                  <Field label="Qty" missing={item.missing_fields.includes("quantity")}>
+                    <TextInput
+                      ariaLabel={`${title} item ${index + 1} quantity`}
+                      value={item.quantity ?? ""}
+                      onChange={(value) => updateItem(item.id, { quantity: emptyToNull(value) })}
+                      placeholder="0"
+                      missing={item.missing_fields.includes("quantity")}
+                      mono
+                      inputMode="decimal"
+                    />
+                  </Field>
+                  <Field label="Unit price" missing={item.missing_fields.includes("unit_price")}>
+                    <TextInput
+                      ariaLabel={`${title} item ${index + 1} unit price`}
+                      value={item.unit_price ?? ""}
+                      onChange={(value) => updateItem(item.id, { unit_price: emptyToNull(value) })}
+                      placeholder="0.00"
+                      missing={item.missing_fields.includes("unit_price")}
+                      mono
+                      inputMode="decimal"
+                    />
+                  </Field>
+                  <Field label="Line total" missing={item.missing_fields.includes("line_total")} className="col-span-2">
+                    <TextInput
+                      ariaLabel={`${title} item ${index + 1} line total`}
+                      value={item.line_total ?? ""}
+                      onChange={(value) => updateItem(item.id, { line_total: emptyToNull(value) })}
+                      placeholder="0.00"
+                      missing={item.missing_fields.includes("line_total")}
+                      mono
+                      inputMode="decimal"
+                    />
+                  </Field>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-2 hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[560px] border-separate border-spacing-0 text-left text-xs">
               <thead>
                 <tr className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -273,6 +361,7 @@ export default function DocumentEditor({
                         placeholder="0"
                         missing={item.missing_fields.includes("quantity")}
                         mono
+                        inputMode="decimal"
                       />
                     </td>
                     <td className="py-1 pr-2">
@@ -283,6 +372,7 @@ export default function DocumentEditor({
                         placeholder="0.00"
                         missing={item.missing_fields.includes("unit_price")}
                         mono
+                        inputMode="decimal"
                       />
                     </td>
                     <td className="py-1 pr-2">
@@ -293,6 +383,7 @@ export default function DocumentEditor({
                         placeholder="0.00"
                         missing={item.missing_fields.includes("line_total")}
                         mono
+                        inputMode="decimal"
                       />
                     </td>
                     <td className="py-1 text-right">
@@ -300,9 +391,11 @@ export default function DocumentEditor({
                         type="button"
                         onClick={() => removeItem(item.id)}
                         disabled={busy}
-                        className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        aria-label={`Remove item ${index + 1} from ${title.toLowerCase()}`}
+                        title="Remove line"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-700 transition hover:bg-red-50 disabled:opacity-50"
                       >
-                        Remove
+                        <TrashIcon className="h-4 w-4" />
                       </button>
                     </td>
                   </tr>
@@ -312,9 +405,9 @@ export default function DocumentEditor({
           </div>
         </div>
 
-        <p className="mt-4 text-xs text-slate-500">
-          Empty fields stay blank and are marked for review. Markers refresh after you click Rerun
-          comparison.
+        <p className="mt-4 text-xs leading-relaxed text-slate-500">
+          Empty fields stay blank and are marked Missing. After you edit, click Rerun comparison to
+          update the results.
         </p>
       </div>
     </section>

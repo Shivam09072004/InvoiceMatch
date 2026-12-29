@@ -16,6 +16,13 @@ import {
   rerunComparison,
 } from "@/components/api";
 import { formatTimestamp } from "@/components/format";
+import {
+  AlertIcon,
+  CheckCircleIcon,
+  DownloadIcon,
+  InfoIcon,
+  RefreshIcon,
+} from "@/components/icons";
 import type {
   ComparisonResponse,
   DecisionValue,
@@ -25,9 +32,78 @@ import type {
 } from "@/components/types";
 
 type Busy = null | "compare" | "rerun" | "history";
+type StepState = "done" | "active" | "todo";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function errorHint(message: string): string {
+  if (/cannot reach|server|port 8000/i.test(message)) {
+    return "Check your internet connection, then refresh the page and try again.";
+  }
+  if (/tesseract|ocr/i.test(message)) {
+    return "Try again in a minute, or upload a digital PDF instead of a photo or scan.";
+  }
+  if (/larger than 8 mb/i.test(message)) {
+    return "Reduce the file size to 8 MB or less, then upload again.";
+  }
+  return "Fix the file and try again. If it still fails, upload another copy of the document.";
+}
+
+function Stepper({ states }: { states: [StepState, StepState, StepState] }) {
+  const steps = [
+    { title: "Upload", text: "Add your order and invoice" },
+    { title: "Review", text: "Check flagged differences" },
+    { title: "Export", text: "Download the CSV" },
+  ];
+  return (
+    <ol className="mt-5 grid gap-2 sm:grid-cols-3" aria-label="How it works">
+      {steps.map((step, index) => {
+        const state = states[index];
+        return (
+          <li
+            key={step.title}
+            aria-current={state === "active" ? "step" : undefined}
+            className={`flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 ${
+              state === "active"
+                ? "border-indigo-300 bg-indigo-50"
+                : state === "done"
+                  ? "border-emerald-200 bg-emerald-50/70"
+                  : "border-slate-200 bg-slate-50"
+            }`}
+          >
+            <span
+              aria-label={state === "done" ? `Step ${index + 1} done` : `Step ${index + 1}`}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                state === "active"
+                  ? "bg-indigo-600 text-white"
+                  : state === "done"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-white text-slate-500 ring-1 ring-slate-300"
+              }`}
+            >
+              {state === "done" ? <CheckCircleIcon className="h-4 w-4" /> : index + 1}
+            </span>
+            <span className="min-w-0">
+              <span
+                className={`block text-sm font-semibold ${
+                  state === "active"
+                    ? "text-indigo-950"
+                    : state === "done"
+                      ? "text-emerald-900"
+                      : "text-slate-700"
+                }`}
+              >
+                {step.title}
+              </span>
+              <span className="block text-xs text-slate-600">{step.text}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 export default function HomePage() {
@@ -37,6 +113,7 @@ export default function HomePage() {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -60,6 +137,7 @@ export default function HomePage() {
     try {
       const response = await compareFiles(poFile, invoiceFile);
       setData(response);
+      setDirty(false);
       setNotice("Comparison saved to history.");
       await refreshHistory();
     } catch (err) {
@@ -89,6 +167,7 @@ export default function HomePage() {
         decisions,
       });
       setData(response);
+      setDirty(false);
       setNotice(message ?? "Comparison recalculated and saved.");
       await refreshHistory();
     } catch (err) {
@@ -123,6 +202,7 @@ export default function HomePage() {
     setNotice(null);
     try {
       setData(await getComparison(id));
+      setDirty(false);
     } catch (err) {
       setError(errorMessage(err, "The saved comparison could not be loaded."));
     } finally {
@@ -140,12 +220,18 @@ export default function HomePage() {
       await deleteComparison(id);
       if (data?.comparison_id === id) {
         setData(null);
+        setDirty(false);
       }
       setNotice("Comparison removed from history.");
       await refreshHistory();
     } catch (err) {
       setError(errorMessage(err, "The comparison could not be removed."));
     }
+  };
+
+  const markEdited = (patch: Partial<ComparisonResponse>) => {
+    setData((prev) => (prev ? { ...prev, ...patch } : prev));
+    setDirty(true);
   };
 
   const currency = data ? data.po.currency || data.invoice.currency : null;
@@ -157,103 +243,146 @@ export default function HomePage() {
     : [];
   const hasOcrWarning = warnings.some((warning) => warning.text.includes("OCR"));
 
+  const needsReview = data ? data.result.summary.status !== "Matched" : false;
+  const stepStates: [StepState, StepState, StepState] = data
+    ? dirty || needsReview
+      ? ["done", "active", "todo"]
+      : ["done", "done", "active"]
+    : ["active", "todo", "todo"];
+
+  const serviceReady = health?.status === "ok";
+
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen overflow-x-hidden">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div>
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">
+        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm"
+              >
                 IM
               </span>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900">InvoiceMatch</h1>
+              <div className="min-w-0">
+                <h1 className="text-xl font-bold tracking-tight text-slate-900">InvoiceMatch</h1>
+                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
+                  Compare a purchase order with a supplier invoice and spot price, quantity and
+                  total differences before you pay.
+                </p>
+              </div>
             </div>
-            <p className="mt-2 text-sm text-slate-600">
-              Compare a purchase order with a supplier invoice and flag differences.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 text-xs">
             {health && (
-              <>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-600">
-                  Backend: {health.status === "ok" ? "online" : health.status}
-                </span>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-600">
-                  OCR: {health.ocr_available ? "ready" : "not found"}
-                </span>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-600">
-                  LLM: {health.llm_enabled ? "enabled" : "off (rule-based)"}
-                </span>
-              </>
+              <span
+                className={`inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                  serviceReady
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-amber-300 bg-amber-50 text-amber-900"
+                }`}
+              >
+                {serviceReady ? (
+                  <CheckCircleIcon className="h-3.5 w-3.5" />
+                ) : (
+                  <AlertIcon className="h-3.5 w-3.5" />
+                )}
+                {serviceReady ? "Service is ready" : "Service is not ready"}
+              </span>
             )}
           </div>
+
+          <Stepper states={stepStates} />
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <main className="mx-auto grid max-w-6xl min-w-0 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
           <UploadPanel busy={busy === "compare"} onCompare={handleCompare} />
 
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
+              className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 px-4 py-3.5 text-sm text-red-900"
             >
-              <strong>Error: </strong>
-              {error}
+              <AlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+              <div className="min-w-0">
+                <p className="font-semibold">The comparison could not be completed</p>
+                <p className="mt-0.5 break-words text-red-800">{error}</p>
+                <p className="mt-1 text-xs text-red-700">{errorHint(error)}</p>
+              </div>
             </div>
           )}
           {notice && !error && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-              {notice}
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            >
+              <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0 break-words">{notice}</span>
             </div>
           )}
 
           {data ? (
             <>
               {warnings.length > 0 && (
-                <div className="rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  <p className="font-semibold">
-                    {hasOcrWarning ? "OCR warning: check every number" : "Extraction warning"}
-                  </p>
-                  <ul className="mt-2 space-y-1.5 text-xs leading-relaxed">
-                    {warnings.map((warning, index) => (
-                      <li key={index}>
-                        <span className="font-semibold">{warning.label}: </span>
-                        {warning.text}
-                      </li>
-                    ))}
-                  </ul>
+                <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950">
+                  <AlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {hasOcrWarning
+                        ? "Some text was read from a scan or photo. Check every number."
+                        : "Some text could not be read clearly. Check the fields below."}
+                    </p>
+                    <ul className="mt-2 space-y-1.5 text-xs leading-relaxed">
+                      {warnings.map((warning, index) => (
+                        <li key={index} className="break-words">
+                          <span className="font-semibold">{warning.label}: </span>
+                          {warning.text}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-                <div className="min-w-0 text-sm text-slate-600">
-                  <span className="font-semibold text-slate-900">
-                    {data.po_filename ?? "Purchase order"}
-                  </span>{" "}
-                  compared with{" "}
-                  <span className="font-semibold text-slate-900">
+              <div className="card flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Comparing
+                  </p>
+                  <p className="mt-0.5 break-words text-sm font-semibold text-slate-900">
+                    {data.po_filename ?? "Purchase order"}{" "}
+                    <span className="font-normal text-slate-500">with</span>{" "}
                     {data.invoice_filename ?? "Invoice"}
-                  </span>
-                  <span className="ml-2 whitespace-nowrap text-xs text-slate-400">
-                    Updated {formatTimestamp(data.updated_at)}
-                  </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Last compared {formatTimestamp(data.updated_at)}
+                  </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {dirty && (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
+                    >
+                      <AlertIcon className="h-3.5 w-3.5" />
+                      Changes not yet compared
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={handleRerun}
                     disabled={busy !== null}
-                    className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="btn-primary"
                   >
-                    {busy === "rerun" ? "Recalculating…" : "Rerun comparison"}
+                    <RefreshIcon className="h-4 w-4" />
+                    {busy === "rerun"
+                      ? "Recalculating…"
+                      : dirty
+                        ? "Compare changes"
+                        : "Rerun comparison"}
                   </button>
-                  <a
-                    href={exportUrl(data.comparison_id)}
-                    download
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                  >
+                  <a href={exportUrl(data.comparison_id)} download className="btn-secondary">
+                    <DownloadIcon className="h-4 w-4" />
                     Export CSV
                   </a>
                 </div>
@@ -261,38 +390,52 @@ export default function HomePage() {
 
               <Dashboard result={data.result} currency={currency} />
 
-              <MatchTable rows={data.result.rows} busy={busy !== null} onDecision={handleDecision} />
+              <MatchTable
+                rows={data.result.rows}
+                currency={currency}
+                busy={busy !== null}
+                onDecision={handleDecision}
+              />
 
-              <section className="grid gap-6 xl:grid-cols-2">
+              <section className="grid min-w-0 gap-6">
                 <DocumentEditor
                   title="Purchase order"
                   filename={data.po_filename}
                   doc={data.po}
-                  accent="indigo"
+                  dirty={dirty}
                   busy={busy !== null}
-                  onChange={(po) => setData((prev) => (prev ? { ...prev, po } : prev))}
+                  onChange={(po) => markEdited({ po })}
                 />
                 <DocumentEditor
                   title="Supplier invoice"
                   filename={data.invoice_filename}
                   doc={data.invoice}
-                  accent="sky"
+                  dirty={dirty}
                   busy={busy !== null}
-                  onChange={(invoice) => setData((prev) => (prev ? { ...prev, invoice } : prev))}
+                  onChange={(invoice) => markEdited({ invoice })}
                 />
               </section>
 
-              <p className="text-xs leading-relaxed text-slate-500">
-                Edit any value, add or remove lines, or confirm/reject fuzzy matches. Then click Rerun
-                comparison to recalculate. Export CSV uses the last recalculated result.
+              <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-600">
+                <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                <span>
+                  You can edit any value, add or remove lines, or confirm and reject fuzzy matches.
+                  After an edit, click Compare changes to recalculate. Export CSV uses the last
+                  compared result.
+                </span>
               </p>
             </>
           ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-10 text-center text-sm text-slate-500">
-              Upload a purchase order and an invoice to see the comparison dashboard. You can try the
-              sample files in the <code className="rounded bg-slate-100 px-1 py-0.5">samples/</code>{" "}
-              folder.
-            </div>
+            <section className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                <InfoIcon className="h-6 w-6" />
+              </span>
+              <h2 className="text-base font-semibold text-slate-900">No comparison yet</h2>
+              <p className="max-w-md text-sm leading-relaxed text-slate-600">
+                Upload your purchase order and supplier invoice above, then click Compare documents.
+                Not ready yet? Click “Try with sample invoice” to see how the result looks.
+              </p>
+            </section>
           )}
         </div>
 
@@ -307,8 +450,8 @@ export default function HomePage() {
         </aside>
       </main>
 
-      <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-400 sm:px-6">
-        InvoiceMatch · Files stay on this machine · Max 8 MB per file
+      <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs text-slate-500 sm:px-6">
+        InvoiceMatch · Files are processed on the server · Maximum 8 MB per file
       </footer>
     </div>
   );
