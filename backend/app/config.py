@@ -40,6 +40,17 @@ def llm_configured() -> bool:
     return bool(get_llm_settings().api_key)
 
 
+OCR_SPACE_DEMO_KEY = "helloworld"  # shared OCR.space test key; very low limits
+
+
+def get_ocr_space_key() -> str:
+    return (os.environ.get("OCR_SPACE_API_KEY") or "").strip() or OCR_SPACE_DEMO_KEY
+
+
+def ocr_available() -> bool:
+    return TESSERACT_CMD is not None or bool(get_ocr_space_key())
+
+
 def _find_tesseract() -> str | None:
     env_cmd = (os.environ.get("TESSERACT_CMD") or "").strip()
     if env_cmd and Path(env_cmd).exists():
@@ -63,6 +74,7 @@ def _find_tesseract() -> str | None:
 
 
 TESSERACT_CMD = _find_tesseract()
+
 
 
 def database_path() -> Path:

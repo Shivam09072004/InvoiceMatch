@@ -6,11 +6,15 @@ import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pdfplumber
 import pytesseract
 from PIL import Image, UnidentifiedImageError
 
-from .config import TESSERACT_CMD
+from .config import TESSERACT_CMD, get_ocr_space_key
+
+OCR_SPACE_URL = "https://api.ocr.space/parse/image"
+OCR_SPACE_MAX_BYTES = 1024 * 1024  # free OCR.space key limit is 1 MB per file
 
 OCR_WARNING = (
     "Text was read with OCR. Check every number before you trust it. "
@@ -38,20 +42,73 @@ def _configure_tesseract() -> None:
         pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
 
 
-def _ocr_image(image: Image.Image) -> str:
-    _configure_tesseract()
-    if TESSERACT_CMD is None and not pytesseract.pytesseract.tesseract_cmd:
-        raise ExtractionError(
-            "Tesseract OCR is not installed or not found. Install Tesseract, or set "
-            "TESSERACT_CMD in .env to the tesseract executable path."
+def _image_to_jpeg(image: Image.Image, max_bytes: int = OCR_SPACE_MAX_BYTES) -> bytes:
+    rgb = image.convert("RGB") if image.mode != "RGB" else image
+    data = b""
+    for scale in (1.0, 0.75, 0.5, 0.35, 0.25):
+        current = rgb
+        if scale != 1.0:
+            size = (max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale)))
+            current = rgb.resize(size)
+        for quality in (85, 70, 55, 40):
+            buffer = io.BytesIO()
+            current.save(buffer, format="JPEG", quality=quality)
+            data = buffer.getvalue()
+            if len(data) <= max_bytes:
+                return data
+    return data
+
+
+def _ocr_space_image(image: Image.Image) -> str:
+    key = get_ocr_space_key()
+    data = _image_to_jpeg(image)
+    try:
+        response = httpx.post(
+            OCR_SPACE_URL,
+            data={
+                "apikey": key,
+                "language": "eng",
+                "isOverlayRequired": "false",
+                "OCREngine": "2",
+                "scale": "true",
+            },
+            files={"file": ("page.jpg", data, "image/jpeg")},
+            timeout=60,
         )
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ExtractionError("Cloud OCR (OCR.space) could not be reached. Try again later.") from exc
+    if payload.get("IsErroredOnProcessing") or payload.get("error"):
+        message = payload.get("ErrorMessage") or payload.get("error") or "Unknown OCR error"
+        if isinstance(message, list):
+            message = "; ".join(str(part) for part in message)
+        raise ExtractionError(
+            f"Cloud OCR (OCR.space) failed: {message}. If this is a rate limit, try again later "
+            "or set OCR_SPACE_API_KEY to a personal free OCR.space key."
+        )
+    results = payload.get("ParsedResults") or []
+    return "\n".join(str(item.get("ParsedText") or "") for item in results).strip()
+
+
+def _tesseract_missing_error() -> ExtractionError:
+    return ExtractionError(
+        "Tesseract OCR is not installed or not found. Install Tesseract, or set "
+        "TESSERACT_CMD in .env to the tesseract executable path."
+    )
+
+
+def _ocr_image(image: Image.Image) -> str:
+    if TESSERACT_CMD is None:
+        if get_ocr_space_key():
+            return _ocr_space_image(image)
+        raise _tesseract_missing_error()
+    _configure_tesseract()
     try:
         return pytesseract.image_to_string(image, lang="eng", config="--oem 3 --psm 6")
     except pytesseract.TesseractNotFoundError as exc:
-        raise ExtractionError(
-            "Tesseract OCR is not installed or not found. Install Tesseract, or set "
-            "TESSERACT_CMD in .env to the tesseract executable path."
-        ) from exc
+        if get_ocr_space_key():
+            return _ocr_space_image(image)
+        raise _tesseract_missing_error() from exc
     except pytesseract.TesseractError as exc:
         raise ExtractionError(f"OCR failed on this file: {exc}") from exc
 

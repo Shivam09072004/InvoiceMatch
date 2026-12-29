@@ -16,8 +16,8 @@ from .config import (
     INVOICE_EXTENSIONS,
     MAX_FILE_SIZE,
     PO_EXTENSIONS,
-    TESSERACT_CMD,
     llm_configured,
+    ocr_available,
 )
 from .csv_export import build_csv
 from .extract_text import ExtractionError, extract_text_from_bytes
@@ -115,7 +115,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "llm_enabled": llm_configured(),
-        "ocr_available": TESSERACT_CMD is not None,
+        "ocr_available": ocr_available(),
         "max_file_size_bytes": MAX_FILE_SIZE,
     }
 
