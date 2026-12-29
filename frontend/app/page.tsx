@@ -253,22 +253,24 @@ export default function HomePage() {
   const serviceReady = health?.status === "ok";
 
   return (
-    <div className="min-h-screen overflow-x-hidden">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen overflow-x-hidden invoice-shell">
+      <header className="border-b border-slate-200 bg-white invoice-header">
         <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 items-start gap-3">
               <span
                 aria-hidden="true"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-sm font-bold text-white shadow-sm invoice-logo"
               >
                 IM
               </span>
               <div className="min-w-0">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900">InvoiceMatch</h1>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
-                  Compare a purchase order with a supplier invoice and spot price, quantity and
-                  total differences before you pay.
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.24em] text-cyan-600 invoice-kicker">
+                  AP CONTROL CENTER
+                </p>
+                <h1 className="text-3xl font-black tracking-tight text-slate-900">InvoiceMatch</h1>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 invoice-tagline">
+                  Catch invoice errors before they reach your ledger.
                 </p>
               </div>
             </div>
@@ -294,7 +296,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl min-w-0 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <main className="mx-auto grid max-w-6xl min-w-0 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px] invoice-main">
         <div className="flex min-w-0 flex-col gap-6">
           <UploadPanel busy={busy === "compare"} onCompare={handleCompare} />
 
