@@ -39,6 +39,28 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="InvoiceMatch API", version="1.0.0", lifespan=lifespan)
 
+
+class VercelPrefixMiddleware:
+    """On Vercel the rewrite sends /api/health to /api/index/api/health; remove that prefix."""
+
+    PREFIX = "/api/index"
+
+    def __init__(self, asgi_app):
+        self.asgi_app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            path = scope.get("path", "")
+            if path.startswith(self.PREFIX):
+                new_path = path[len(self.PREFIX):] or "/"
+                scope = dict(scope)
+                scope["path"] = new_path
+                scope["raw_path"] = new_path.encode("utf-8")
+        await self.asgi_app(scope, receive, send)
+
+
+app.add_middleware(VercelPrefixMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
